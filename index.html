@@ -91,6 +91,45 @@ input,select{width:100%;padding:13px;border:1px solid #66502b;border-radius:9px;
 .back{background:#292929;color:#fff}
 .status{color:#edca79;text-align:center;font-size:12px;line-height:1.9;margin-top:10px}
 .note{color:#999;font-size:11px;text-align:center;line-height:1.9}
+.calendar{margin-top:8px;padding:12px;border:1px solid #66502b;border-radius:12px;background:#111}
+.calendar-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;color:#edca79}
+.month-nav{width:36px;height:34px;border:1px solid #a77d38;border-radius:8px;background:#211a0d;color:#f0d18a;font-size:22px}
+.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center}
+.calendar-grid span{padding:7px 0;color:#bba16c;font-size:12px}
+.calendar-grid .day{min-height:37px;border:1px solid #514022;border-radius:8px;background:#1a160f;color:#f5dfa8}
+.calendar-grid .day:disabled{opacity:.22}
+.calendar-grid .day.today{border-color:#f0d17a}
+.calendar-grid .day.selected{background:#d9b35d;color:#171109;font-weight:bold}
+.calendar-grid .empty{min-height:37px}
+/* Animated controls: subtle lift, gold glow and press feedback */
+button,.main-btn{cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .22s ease,box-shadow .22s ease,filter .22s ease}
+.panel-btn,.slot,.month-nav,.calendar-grid .day{animation:buttonGlow 3.8s ease-in-out infinite}
+.panel-btn:hover,.slot:not(.booked):hover,.month-nav:hover,.calendar-grid .day:not(:disabled):hover,.main-btn:hover{transform:translateY(-3px);filter:brightness(1.13);box-shadow:0 7px 20px rgba(225,181,83,.28),0 0 12px rgba(225,181,83,.2)}
+button:active,.main-btn:active{transform:scale(.96)!important;filter:brightness(1.2)}
+button:focus-visible,.main-btn:focus-visible{outline:2px solid #f4d98e;outline-offset:3px}
+@keyframes buttonGlow{0%,100%{box-shadow:0 0 0 rgba(225,181,83,0)}50%{box-shadow:0 0 12px rgba(225,181,83,.16)}}
+/* Animated MOHAMMAD STYLE wordmark */
+.brand{
+ position:relative;display:block;
+ background:linear-gradient(110deg,#8b6424 0%,#f8e6a8 22%,#c9973c 42%,#fff2c4 55%,#a97929 76%,#f5d98e 100%);
+ background-size:240% auto;-webkit-background-clip:text;background-clip:text;
+ -webkit-text-fill-color:transparent;
+ animation:brandShimmer 5s linear infinite,brandFloat 3.2s ease-in-out infinite,brandGlow 2.8s ease-in-out infinite;
+}
+.brand span{
+ background:linear-gradient(90deg,#9b702a,#fff0bd,#d2a44c,#fff4cf,#94671f);
+ background-size:220% auto;-webkit-background-clip:text;background-clip:text;
+ -webkit-text-fill-color:transparent;
+ animation:brandShimmer 4s linear infinite reverse;
+}
+.brand small{
+ -webkit-text-fill-color:#e6c77e;
+ animation:smallGlow 2.4s ease-in-out infinite;
+}
+@keyframes brandShimmer{to{background-position:240% center}}
+@keyframes brandFloat{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-5px) scale(1.015)}}
+@keyframes brandGlow{0%,100%{filter:drop-shadow(0 0 3px rgba(225,181,83,.22))}50%{filter:drop-shadow(0 0 13px rgba(255,215,130,.72))}}
+@keyframes smallGlow{0%,100%{opacity:.72;letter-spacing:5px}50%{opacity:1;letter-spacing:6px}}
 @media(max-height:760px){.brand{margin-top:205px}.hanging{height:150px;transform:translateX(-50%) scale(.86);transform-origin:top center}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 </style>
@@ -123,8 +162,17 @@ input,select{width:100%;padding:13px;border:1px solid #66502b;border-radius:9px;
     <option>اصلاح صورت</option><option>پاکسازی پوست</option>
     <option>حالت دادن مو</option><option>انجام خدمات دامادی</option>
    </select>
-   <label for="date">انتخاب تاریخ</label>
-   <input id="date" type="date">
+   <label>انتخاب تاریخ شمسی</label>
+   <input id="date" type="hidden">
+   <div class="calendar">
+    <div class="calendar-head">
+     <button type="button" class="month-nav" id="prevMonth" aria-label="ماه قبل">‹</button>
+     <strong id="calendarTitle"></strong>
+     <button type="button" class="month-nav" id="nextMonth" aria-label="ماه بعد">›</button>
+    </div>
+    <div class="calendar-grid weekdays"><span>ش</span><span>ی</span><span>د</span><span>س</span><span>چ</span><span>پ</span><span>ج</span></div>
+    <div class="calendar-grid" id="calendarDays"></div>
+   </div>
    <div class="status" id="jalaliDate"></div>
    <label>انتخاب ساعت</label>
    <div class="slots" id="slots"></div>
@@ -147,8 +195,54 @@ const slots=["10:00","10:45","11:30","12:15","13:00","17:00","17:45","18:30","19
 let selectedTime="";
 const dateInput=document.getElementById("date");
 function localDate(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
-dateInput.min=localDate(new Date());dateInput.value=localDate(new Date());
-function jalali(s){if(!s)return "";const [y,m,d]=s.split("-").map(Number);return new Intl.DateTimeFormat("fa-IR-u-ca-persian",{year:"numeric",month:"long",day:"numeric",timeZone:"Asia/Tehran"}).format(new Date(y,m-1,d))}
+const tehranFormatter=new Intl.DateTimeFormat("en-US-u-ca-persian",{year:"numeric",month:"numeric",day:"numeric",timeZone:"Asia/Tehran"});
+const persianMonthFormatter=new Intl.DateTimeFormat("fa-IR-u-ca-persian",{month:"long",year:"numeric",timeZone:"Asia/Tehran"});
+function jalaliParts(date){
+ const parts=tehranFormatter.formatToParts(date), out={};
+ parts.forEach(p=>{if(p.type==="year"||p.type==="month"||p.type==="day")out[p.type]=Number(p.value)});
+ return out;
+}
+function jalali(s){
+ if(!s)return "";
+ const [y,m,d]=s.split("-").map(Number);
+ return new Intl.DateTimeFormat("fa-IR-u-ca-persian",{year:"numeric",month:"long",day:"numeric",timeZone:"Asia/Tehran"}).format(new Date(Date.UTC(y,m-1,d,12)));
+}
+const todayISO=localDate(new Date());
+dateInput.value=todayISO;
+let calendarMonth=jalaliParts(new Date());
+function getJalaliMonthDays(year,month){
+ const result=[];
+ const start=Date.UTC(year-621,2,1,12), end=Date.UTC(year-620,3,1,12);
+ for(let t=start;t<end;t+=86400000){
+  const d=new Date(t), p=jalaliParts(d);
+  if(p.year===year&&p.month===month)result.push({iso:`${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,"0")}-${String(d.getUTCDate()).padStart(2,"0")}`,day:p.day});
+ }
+ return result;
+}
+function renderCalendar(){
+ const days=getJalaliMonthDays(calendarMonth.year,calendarMonth.month);
+ document.getElementById("calendarTitle").textContent=persianMonthFormatter.format(new Date(days[0].iso+"T12:00:00Z"));
+ const grid=document.getElementById("calendarDays");grid.innerHTML="";
+ const firstDate=new Date(days[0].iso+"T12:00:00Z");
+ const offset=(firstDate.getUTCDay()+1)%7;
+ for(let i=0;i<offset;i++){const blank=document.createElement("span");blank.className="empty";grid.appendChild(blank)}
+ days.forEach(item=>{
+  const b=document.createElement("button");b.type="button";b.className="day";b.textContent=new Intl.NumberFormat("fa-IR").format(item.day);
+  if(item.iso===todayISO)b.classList.add("today");
+  if(item.iso===dateInput.value)b.classList.add("selected");
+  b.disabled=item.iso<todayISO;
+  b.onclick=()=>{dateInput.value=item.iso;renderCalendar();renderSlots()};
+  grid.appendChild(b);
+ });
+}
+function shiftCalendar(delta){
+ let serial=calendarMonth.year*12+calendarMonth.month-1+delta;
+ calendarMonth={year:Math.floor(serial/12),month:serial%12+1};
+ renderCalendar();
+}
+document.getElementById("prevMonth").addEventListener("click",()=>shiftCalendar(-1));
+document.getElementById("nextMonth").addEventListener("click",()=>shiftCalendar(1));
+renderCalendar();
 function getBookings(){try{return JSON.parse(localStorage.getItem("mohammadStyleBookings")||"[]")}catch(e){return []}}
 function showBooking(){
  const home=document.getElementById("home");
@@ -179,7 +273,7 @@ function renderSlots(){
  document.getElementById("jalaliDate").textContent=date?"تاریخ انتخابی: "+jalali(date):"";
  slots.forEach(t=>{const booked=bookings.some(b=>b.date===date&&b.time===t);const el=document.createElement("button");el.type="button";el.className="slot"+(booked?" booked":"");el.textContent=t;if(!booked)el.onclick=()=>{selectedTime=t;document.querySelectorAll(".slot").forEach(x=>x.classList.remove("selected"));el.classList.add("selected");document.getElementById("status").textContent="ساعت انتخابی: "+t};box.appendChild(el)});
 }
-dateInput.addEventListener("change",renderSlots);
+
 let pendingSmsText = "";
 
 function copySmsText(){
